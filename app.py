@@ -1,3 +1,4 @@
+import os
 import streamlit as st
 import tensorflow as tf
 import numpy as np
@@ -424,17 +425,34 @@ inject_css(st.session_state.theme)
 
 # ─── Models ────────────────────────────────────────────────────
 
+import os
+
 @st.cache_resource
 def load_digit_model():
-    return tf.keras.models.load_model("models/digit_model.h5")
+
+    model_path = "models/digit_model.h5"
+
+    if not os.path.exists(model_path):
+        st.error(
+            f"❌ Model file not found: {model_path}"
+        )
+        st.info(
+            "Please upload digit_model.h5 inside the models folder."
+        )
+        st.stop()
+
+    return tf.keras.models.load_model(
+        model_path
+    )
+
 
 @st.cache_resource
 def load_ocr_reader():
     return easyocr.Reader(["en"])
 
-model     = load_digit_model()
-ocr_reader = load_ocr_reader()
 
+model = load_digit_model()
+ocr_reader = load_ocr_reader()
 
 
 # ─── Helpers ───────────────────────────────────────────────────

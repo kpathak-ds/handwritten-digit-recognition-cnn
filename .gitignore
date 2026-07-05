@@ -1,7 +1,5 @@
-models/
 Screenshots/
 *.png
 *.jpg
 *.jpeg
-*.h5
 .DS_Store

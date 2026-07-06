@@ -1,11 +1,19 @@
 import os
+os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"
+os.environ["TF_ENABLE_ONEDNN_OPTS"] = "0"
+
+import logging
+logging.getLogger('tensorflow').setLevel(logging.ERROR)
+import warnings
+warnings.filterwarnings("ignore")
+
 import streamlit as st
 import tensorflow as tf
 import numpy as np
 import cv2
 import tempfile
 from PIL import Image
-import matplotlib.pyplot as plt
 import easyocr
 from streamlit_drawable_canvas import st_canvas
 
@@ -425,34 +433,13 @@ inject_css(st.session_state.theme)
 
 # ─── Models ────────────────────────────────────────────────────
 
-import os
-
 @st.cache_resource
 def load_digit_model():
-
-    model_path = "models/digit_model.h5"
-
-    if not os.path.exists(model_path):
-        st.error(
-            f"❌ Model file not found: {model_path}"
-        )
-        st.info(
-            "Please upload digit_model.h5 inside the models folder."
-        )
-        st.stop()
-
-    return tf.keras.models.load_model(
-        model_path
-    )
-
+    return tf.keras.models.load_model("models/digit_model.h5")
 
 @st.cache_resource
 def load_ocr_reader():
     return easyocr.Reader(["en"])
-
-
-model = load_digit_model()
-ocr_reader = load_ocr_reader()
 
 
 # ─── Helpers ───────────────────────────────────────────────────
@@ -478,31 +465,102 @@ def preprocess_video_frame(frame):
     return gray.reshape(1, 28, 28, 1)
 
 def predict_digit(img):
+    model      = load_digit_model()
     prediction = model.predict(img, verbose=0)
     digit      = int(np.argmax(prediction))
     confidence = float(np.max(prediction) * 100)
     return digit, confidence, prediction
 
 def show_confidence_chart(prediction, theme):
-    bg_col  = "#12121a" if theme == "dark" else "#ffffff"
-    txt_col = "#e8e8f0" if theme == "dark" else "#1a1a2e"
-    bar_col = ["#7c6af7" if i == int(np.argmax(prediction[0])) else
-               ("#2a2a3d" if theme == "dark" else "#d0d0e8") for i in range(10)]
+    # CSS variables matching the main app theme colors
+    if theme == "dark":
+        bg_col     = "#12121a"
+        card_col   = "#16161f"
+        border_col = "#2a2a3d"
+        txt_col    = "#e8e8f0"
+        muted_col  = "#7878a0"
+        accent_grad = "linear-gradient(135deg, #7c6af7 0%, #4fc3f7 100%)"
+        accent_color = "#7c6af7"
+        inactive_bar = "#2a2a3d"
+        grid_line  = "rgba(255, 255, 255, 0.05)"
+    else:
+        bg_col     = "#ffffff"
+        card_col   = "#ffffff"
+        border_col = "#d0d0e8"
+        txt_col    = "#1a1a2e"
+        muted_col  = "#6060a0"
+        accent_grad = "linear-gradient(135deg, #5a4dd6 0%, #0288d1 100%)"
+        accent_color = "#5a4dd6"
+        inactive_bar = "#e0e0f0"
+        grid_line  = "rgba(0, 0, 0, 0.05)"
 
-    fig, ax = plt.subplots(figsize=(7, 2.8))
-    fig.patch.set_facecolor(bg_col)
-    ax.set_facecolor(bg_col)
-    bars = ax.bar(range(10), prediction[0], color=bar_col, width=0.65, zorder=3)
-    ax.set_xticks(range(10))
-    ax.set_xticklabels([str(i) for i in range(10)], color=txt_col, fontsize=11)
-    ax.tick_params(colors=txt_col, labelsize=9)
-    ax.yaxis.set_visible(False)
-    ax.spines[:].set_visible(False)
-    ax.set_title("Probability per digit", color=txt_col, fontsize=10, pad=10)
-    ax.grid(axis='y', color='#333', linewidth=0.4, zorder=0)
-    plt.tight_layout()
-    st.pyplot(fig)
-    plt.close()
+    max_idx = int(np.argmax(prediction[0]))
+    
+    # Generate the bars HTML
+    bars_html = ""
+    for i in range(10):
+        prob = float(prediction[0][i])
+        prob_percent = prob * 100
+        
+        # Determine bar height: map 0-1 to 0-110px. Min height is 3px to show a baseline if non-zero.
+        height_px = max(int(prob * 110), 3) if prob > 0 else 0
+        
+        is_max = (i == max_idx)
+        bar_background = accent_grad if is_max else inactive_bar
+        bar_shadow = f"box-shadow: 0 4px 10px rgba(124, 106, 247, 0.35);" if (is_max and theme == "dark") else (f"box-shadow: 0 4px 10px rgba(90, 77, 214, 0.25);" if is_max else "")
+        label_color = accent_color if is_max else txt_col
+        label_weight = "bold" if is_max else "normal"
+        
+        # Tooltip content: show on hover if probability is significant
+        tooltip_html = f'<div class="chart-tooltip">{prob_percent:.1f}%</div>' if prob_percent >= 0.1 else ''
+        
+        bars_html += f"""<div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; min-width: 0;">
+<div class="chart-bar-container" style="position: relative; width: 60%; display: flex; flex-direction: column; justify-content: flex-end; height: 120px;">
+{tooltip_html}
+<div style="width: 100%; height: {height_px}px; background: {bar_background}; border-radius: 4px 4px 0 0; transition: height 0.3s ease; {bar_shadow}"></div>
+</div>
+<div style="font-family: 'JetBrains Mono', monospace; font-size: 11px; margin-top: 6px; color: {label_color}; font-weight: {label_weight};">{i}</div>
+</div>"""
+
+    chart_html = f"""<style>
+.chart-bar-container:hover .chart-tooltip {{
+opacity: 1;
+transform: translate(-50%, -8px);
+}}
+.chart-tooltip {{
+position: absolute;
+bottom: 100%;
+left: 50%;
+transform: translate(-50%, 0);
+background: {card_col};
+color: {txt_col};
+border: 1px solid {border_col};
+padding: 3px 7px;
+border-radius: 5px;
+font-family: 'JetBrains Mono', monospace;
+font-size: 9px;
+font-weight: 600;
+white-space: nowrap;
+opacity: 0;
+pointer-events: none;
+transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+z-index: 10;
+box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}}
+</style>
+<div style="background-color: {card_col}; border: 1px solid {border_col}; border-radius: 14px; padding: 1.2rem; width: 100%; margin-bottom: 1rem;">
+<div style="color: {muted_col}; font-family: 'Space Grotesk', sans-serif; font-size: 0.72rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 1.2rem; text-align: center;">
+Probability per digit
+</div>
+<div style="display: flex; align-items: flex-end; justify-content: space-between; height: 140px; padding: 0 6px; position: relative;">
+<!-- Background Grid Lines -->
+<div style="position: absolute; left: 0; right: 0; bottom: 35px; border-bottom: 1px dashed {grid_line}; pointer-events: none;"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 70px; border-bottom: 1px dashed {grid_line}; pointer-events: none;"></div>
+<div style="position: absolute; left: 0; right: 0; bottom: 105px; border-bottom: 1px dashed {grid_line}; pointer-events: none;"></div>
+{bars_html}
+</div>
+</div>"""
+    st.markdown(chart_html, unsafe_allow_html=True)
 
 def result_panel(digit, confidence):
     st.markdown(f"""
@@ -837,6 +895,7 @@ elif "OCR" in menu:
         st.image(image, caption="Input image", use_container_width=True)
         img_array = np.array(image)
         with st.spinner("Loading OCR and processing image..."):
+            ocr_reader = load_ocr_reader()
             results = ocr_reader.readtext(img_array)
         if results:
             st.success(f"Found **{len(results)}** text region(s)")

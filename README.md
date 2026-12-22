@@ -1,15 +1,3 @@
----
-title: Handwritten Digit Classifier
-emoji: 🔢
-colorFrom: blue
-colorTo: purple
-sdk: streamlit
-sdk_version: 1.46.1
-python_version: 3.11
-app_file: app.py
-pinned: false
----
-
 # Handwritten Digit Recognition System (CNN + EasyOCR)
 
 [![Live App](https://img.shields.io/badge/Live%20Demo-Streamlit%20Cloud-FF4B4B?style=for-the-badge&logo=streamlit&logoColor=white)](https://handwritten-digit-recognition-cnn-kanhaiyapathak.streamlit.app)
